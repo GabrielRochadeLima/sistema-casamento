@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Settings, Save, Download, Upload, Key, Heart, Shield, RefreshCw } from 'lucide-react';
+import { Settings, Save, Download, Upload, Key, Heart, Shield, RefreshCw, Database, Cloud, CheckCircle, AlertTriangle, Loader2 } from 'lucide-react';
 import { CoupleSettings } from '../types';
+import { isSupabaseConfigured } from '../services/supabase';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface SettingsModalProps {
   onExportData: () => void;
   onImportData: (jsonData: string) => void;
   onResetData: () => void;
+  onMigrateToSupabase?: () => Promise<{ success: boolean; message: string }>;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -20,10 +22,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportData,
   onImportData,
   onResetData,
+  onMigrateToSupabase,
 }) => {
   const [formData, setFormData] = useState<CoupleSettings>({ ...settings });
   const [importText, setImportText] = useState('');
   const [showImportBox, setShowImportBox] = useState(false);
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [migrationStatus, setMigrationStatus] = useState<{ success: boolean; message: string } | null>(null);
+
+  const supabaseConnected = isSupabaseConfigured();
+
+  const handleRunMigration = async () => {
+    if (!onMigrateToSupabase) return;
+    setIsMigrating(true);
+    setMigrationStatus(null);
+    try {
+      const res = await onMigrateToSupabase();
+      setMigrationStatus(res);
+    } catch (e: any) {
+      setMigrationStatus({ success: false, message: e?.message || 'Erro na migração' });
+    } finally {
+      setIsMigrating(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -157,6 +178,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChange={(e) => setFormData({ ...formData, geminiApiKey: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-mono"
             />
+          </div>
+
+          {/* Supabase Cloud Sync Card */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-600" />
+                <span className="text-xs font-bold text-slate-800">
+                  Banco de Dados em Nuvem (Supabase)
+                </span>
+              </div>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                supabaseConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {supabaseConnected ? (
+                  <>
+                    <CheckCircle className="w-3 h-3 text-emerald-600" /> Conectado
+                  </>
+                ) : (
+                  'Modo Offline / Local'
+                )}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              {supabaseConnected 
+                ? 'Suas informações estão sincronizando em tempo real com o Supabase. Você e a Eliza podem acessar e salvar de qualquer celular ou computador.'
+                : 'Para sincronizar na nuvem entre celulares, cole sua VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no arquivo .env e crie as tabelas com o arquivo supabase_schema.sql.'}
+            </p>
+
+            {supabaseConnected && onMigrateToSupabase && (
+              <button
+                type="button"
+                disabled={isMigrating}
+                onClick={handleRunMigration}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs"
+              >
+                {isMigrating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Enviando Dados Locais para o Supabase...</span>
+                  </>
+                ) : (
+                  <>
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>Migrar Meus Dados Locais para o Supabase</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {migrationStatus && (
+              <p className={`text-[11px] font-semibold mt-1 ${
+                migrationStatus.success ? 'text-emerald-700' : 'text-rose-700'
+              }`}>
+                {migrationStatus.message}
+              </p>
+            )}
           </div>
 
           {/* Backup / Export / Import */}

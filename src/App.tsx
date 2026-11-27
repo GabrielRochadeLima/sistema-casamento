@@ -15,6 +15,21 @@ import {
   INITIAL_DISPUTES
 } from './services/storage';
 import { 
+  isSupabaseConfigured,
+  fetchSettingsSupabase,
+  upsertSettingsSupabase,
+  fetchContractsSupabase,
+  upsertContractSupabase,
+  deleteContractSupabase,
+  fetchProductsSupabase,
+  upsertProductSupabase,
+  deleteProductSupabase,
+  fetchDisputesSupabase,
+  upsertDisputeSupabase,
+  deleteDisputeSupabase,
+  migrateAllLocalToSupabase
+} from './services/supabase';
+import { 
   CoupleSettings, 
   WeddingContract, 
   HomeProduct, 
@@ -37,9 +52,35 @@ export const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [disputeInitialProduct, setDisputeInitialProduct] = useState<HomeProduct | null>(null);
 
+  // Load from Supabase on mount if configured
+  useEffect(() => {
+    async function loadCloud() {
+      if (isSupabaseConfigured()) {
+        try {
+          const [cloudSettings, cloudContracts, cloudProducts, cloudDisputes] = await Promise.all([
+            fetchSettingsSupabase(),
+            fetchContractsSupabase(),
+            fetchProductsSupabase(),
+            fetchDisputesSupabase()
+          ]);
+          if (cloudSettings) setSettings(cloudSettings);
+          if (cloudContracts && cloudContracts.length > 0) setContracts(cloudContracts);
+          if (cloudProducts && cloudProducts.length > 0) setProducts(cloudProducts);
+          if (cloudDisputes && cloudDisputes.length > 0) setDisputes(cloudDisputes);
+        } catch (e) {
+          console.warn('Erro ao carregar dados do Supabase:', e);
+        }
+      }
+    }
+    loadCloud();
+  }, []);
+
   // Auto-save to localStorage whenever state updates
   useEffect(() => {
     saveSettings(settings);
+    if (isSupabaseConfigured()) {
+      upsertSettingsSupabase(settings);
+    }
   }, [settings]);
 
   useEffect(() => {
@@ -74,27 +115,41 @@ export const App: React.FC = () => {
       }
       return [contract, ...prev];
     });
+
+    if (isSupabaseConfigured()) {
+      upsertContractSupabase(contract);
+    }
   };
 
   const handleDeleteContract = (contractId: string) => {
     if (confirm('Tem certeza que deseja excluir este fornecedor?')) {
       setContracts(prev => prev.filter(c => c.id !== contractId));
+      if (isSupabaseConfigured()) {
+        deleteContractSupabase(contractId);
+      }
     }
   };
 
   const handlePayInstallment = (contractId: string, installmentId: string) => {
-    setContracts(prev => prev.map(c => {
-      if (c.id !== contractId) return c;
-      const updatedInstallments = c.installments.map(i => {
-        if (i.id !== installmentId) return i;
-        return {
-          ...i,
-          status: 'paid' as const,
-          paidAt: new Date().toISOString().split('T')[0]
-        };
+    setContracts(prev => {
+      const next = prev.map(c => {
+        if (c.id !== contractId) return c;
+        const updatedInstallments = c.installments.map(i => {
+          if (i.id !== installmentId) return i;
+          return {
+            ...i,
+            status: 'paid' as const,
+            paidAt: new Date().toISOString().split('T')[0]
+          };
+        });
+        const updatedContract = { ...c, installments: updatedInstallments };
+        if (isSupabaseConfigured()) {
+          upsertContractSupabase(updatedContract);
+        }
+        return updatedContract;
       });
-      return { ...c, installments: updatedInstallments };
-    }));
+      return next;
+    });
 
     triggerCelebration();
   };
@@ -110,25 +165,39 @@ export const App: React.FC = () => {
       }
       return [product, ...prev];
     });
+
+    if (isSupabaseConfigured()) {
+      upsertProductSupabase(product);
+    }
   };
 
   const handleDeleteProduct = (productId: string) => {
     if (confirm('Excluir este item da casa?')) {
       setProducts(prev => prev.filter(p => p.id !== productId));
+      if (isSupabaseConfigured()) {
+        deleteProductSupabase(productId);
+      }
     }
   };
 
   const handleUpdateProductStatus = (productId: string, status: ProductStatus, paidPrice?: number) => {
-    setProducts(prev => prev.map(p => {
-      if (p.id !== productId) return p;
-      const isNowPurchased = status === 'purchased' || status === 'delivered';
-      return {
-        ...p,
-        status,
-        paidPrice: paidPrice !== undefined ? paidPrice : (isNowPurchased ? (p.paidPrice || p.estimatedPrice) : p.paidPrice),
-        purchasedAt: isNowPurchased && !p.purchasedAt ? new Date().toISOString().split('T')[0] : p.purchasedAt
-      };
-    }));
+    setProducts(prev => {
+      const next = prev.map(p => {
+        if (p.id !== productId) return p;
+        const isNowPurchased = status === 'purchased' || status === 'delivered';
+        const updatedProduct: HomeProduct = {
+          ...p,
+          status,
+          paidPrice: paidPrice !== undefined ? paidPrice : (isNowPurchased ? (p.paidPrice || p.estimatedPrice) : p.paidPrice),
+          purchasedAt: isNowPurchased && !p.purchasedAt ? new Date().toISOString().split('T')[0] : p.purchasedAt
+        };
+        if (isSupabaseConfigured()) {
+          upsertProductSupabase(updatedProduct);
+        }
+        return updatedProduct;
+      });
+      return next;
+    });
 
     if (status === 'purchased' || status === 'delivered') {
       triggerCelebration();
@@ -151,11 +220,18 @@ export const App: React.FC = () => {
       }
       return [dispute, ...prev];
     });
+
+    if (isSupabaseConfigured()) {
+      upsertDisputeSupabase(dispute);
+    }
   };
 
   const handleDeleteDispute = (disputeId: string) => {
     if (confirm('Excluir esta disputa?')) {
       setDisputes(prev => prev.filter(d => d.id !== disputeId));
+      if (isSupabaseConfigured()) {
+        deleteDisputeSupabase(disputeId);
+      }
     }
   };
 
@@ -283,6 +359,7 @@ export const App: React.FC = () => {
             onDeleteProduct={handleDeleteProduct}
             onUpdateStatus={handleUpdateProductStatus}
             onStartDisputeFromProduct={handleStartDisputeFromProduct}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
         )}
 
@@ -308,6 +385,7 @@ export const App: React.FC = () => {
         onExportData={handleExportData}
         onImportData={handleImportData}
         onResetData={handleResetData}
+        onMigrateToSupabase={() => migrateAllLocalToSupabase(settings, contracts, products, disputes)}
       />
 
       {/* Footer */}

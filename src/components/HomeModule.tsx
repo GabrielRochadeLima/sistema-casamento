@@ -19,10 +19,12 @@ import {
   Tag,
   Link,
   Wand2,
-  Loader2
+  Loader2,
+  Image as ImageIcon
 } from 'lucide-react';
 import { HomeProduct, RoomType, ProductStatus, ProductPriority } from '../types';
-import { extractProductFromUrl } from '../services/scraper';
+import { extractProductFromUrl, ExtractedProductInfo } from '../services/scraper';
+import { ImageUploadDropzone } from './ImageUploadDropzone';
 
 interface HomeModuleProps {
   products: HomeProduct[];
@@ -31,6 +33,7 @@ interface HomeModuleProps {
   onDeleteProduct: (productId: string) => void;
   onUpdateStatus: (productId: string, status: ProductStatus, paidPrice?: number) => void;
   onStartDisputeFromProduct: (product: HomeProduct) => void;
+  onOpenSettings?: () => void;
 }
 
 const ROOMS: { type: RoomType; icon: React.ReactNode }[] = [
@@ -50,12 +53,14 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
   onDeleteProduct,
   onUpdateStatus,
   onStartDisputeFromProduct,
+  onOpenSettings,
 }) => {
   const [selectedRoom, setSelectedRoom] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [inputMode, setInputMode] = useState<'screenshot' | 'link'>('screenshot');
 
   // Form State
   const [formData, setFormData] = useState<{
@@ -78,6 +83,18 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
     specs: '',
     storeLink: ''
   });
+
+  const handleExtractedFromImages = (info: ExtractedProductInfo) => {
+    setFormData(prev => ({
+      ...prev,
+      name: info.name || prev.name,
+      brandOrModel: info.brand || prev.brandOrModel,
+      estimatedPrice: info.estimatedPrice !== undefined ? String(info.estimatedPrice) : prev.estimatedPrice,
+      room: info.room || prev.room,
+      priority: info.priority || prev.priority,
+      specs: info.specs || prev.specs
+    }));
+  };
 
   const handleExtractFromUrl = async (customUrl?: string) => {
     const targetUrl = customUrl || formData.storeLink;
@@ -434,61 +451,97 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
-              {/* Magic Link Auto-fill Box */}
-              <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-indigo-50/50 rounded-2xl border border-emerald-200/70 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
-                    <span>Puxar Informações por Link da Loja</span>
-                  </label>
-                  <span className="text-[10px] text-emerald-800 bg-emerald-100/80 font-bold px-2 py-0.5 rounded-full">
-                    Preenchimento Automático
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Link className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="url"
-                      placeholder="Cole o link do Mercado Livre, Amazon, Magalu..."
-                      value={formData.storeLink}
-                      onChange={(e) => setFormData({ ...formData, storeLink: e.target.value })}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleExtractFromUrl();
-                        }
-                      }}
-                      className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isExtracting || !formData.storeLink.trim()}
-                    onClick={() => handleExtractFromUrl()}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all shadow-sm"
-                  >
-                    {isExtracting ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Puxando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Wand2 className="w-3.5 h-3.5" />
-                        <span>Puxar Dados</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                {extractError ? (
-                  <p className="text-[11px] text-rose-600 font-medium">{extractError}</p>
-                ) : (
-                  <p className="text-[10px] text-slate-500">
-                    Dica: Ao clicar em <strong>Puxar Dados</strong>, o nome, marca, cômodo sugerido e especificações serão preenchidos automaticamente.
-                  </p>
-                )}
+              {/* Method Switcher Header */}
+              <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setInputMode('screenshot')}
+                  className={`flex-1 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                    inputMode === 'screenshot'
+                      ? 'bg-white text-rose-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Colar Prints / Ctrl+V (IA)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode('link')}
+                  className={`flex-1 py-2 rounded-lg flex items-center justify-center gap-1.5 transition-all ${
+                    inputMode === 'link'
+                      ? 'bg-white text-emerald-600 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Link className="w-3.5 h-3.5" />
+                  <span>Por Link da Loja</span>
+                </button>
               </div>
+
+              {inputMode === 'screenshot' ? (
+                <ImageUploadDropzone
+                  apiKey={geminiApiKey}
+                  onExtracted={handleExtractedFromImages}
+                  onOpenSettingsForKey={onOpenSettings}
+                />
+              ) : (
+                /* Magic Link Auto-fill Box */
+                <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-indigo-50/50 rounded-2xl border border-emerald-200/70 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+                      <span>Puxar Informações por Link da Loja</span>
+                    </label>
+                    <span className="text-[10px] text-emerald-800 bg-emerald-100/80 font-bold px-2 py-0.5 rounded-full">
+                      Link Web
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Link className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="url"
+                        placeholder="Cole o link do Mercado Livre, Amazon, Magalu..."
+                        value={formData.storeLink}
+                        onChange={(e) => setFormData({ ...formData, storeLink: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleExtractFromUrl();
+                          }
+                        }}
+                        className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isExtracting || !formData.storeLink.trim()}
+                      onClick={() => handleExtractFromUrl()}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all shadow-sm"
+                    >
+                      {isExtracting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Puxando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="w-3.5 h-3.5" />
+                          <span>Puxar Dados</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  {extractError ? (
+                    <p className="text-[11px] text-rose-600 font-medium">{extractError}</p>
+                  ) : (
+                    <p className="text-[10px] text-slate-500">
+                      Dica: Ao clicar em <strong>Puxar Dados</strong>, o nome, marca, cômodo sugerido e especificações serão preenchidos automaticamente.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
