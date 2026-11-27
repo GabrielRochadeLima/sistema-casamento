@@ -3,9 +3,11 @@ import { CoupleSettings, WeddingContract, HomeProduct, ItemDispute } from '../ty
 
 const rawUrl = (import.meta.env.VITE_SUPABASE_URL || (import.meta.env as any).SUPABASE_URL || '') as string;
 const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || (import.meta.env as any).SUPABASE_ANON_KEY || '') as string;
+const rawSchema = (import.meta.env.VITE_SUPABASE_SCHEMA || (import.meta.env as any).SUPABASE_SCHEMA || 'public') as string;
 
 const envUrl = rawUrl.replace(/['";\s]/g, '').trim();
 const envKey = rawKey.replace(/['";\s]/g, '').trim();
+const envSchema = rawSchema.replace(/['";\s]/g, '').trim() || 'public';
 
 let supabaseInstance: SupabaseClient | null = null;
 
@@ -17,7 +19,8 @@ export function getSupabase(): SupabaseClient | null {
 
   if (url && key && url.startsWith('http')) {
     try {
-      supabaseInstance = createClient(url, key);
+      const options = envSchema && envSchema !== 'public' ? { db: { schema: envSchema } } : undefined;
+      supabaseInstance = createClient(url, key, options);
       return supabaseInstance;
     } catch (err) {
       console.warn('Erro ao inicializar cliente Supabase:', err);
