@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   base: './',
+  envPrefix: ['VITE_', 'SUPABASE_'],
   build: {
     outDir: 'docs'
   },

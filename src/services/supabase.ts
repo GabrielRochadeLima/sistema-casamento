@@ -1,8 +1,11 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { CoupleSettings, WeddingContract, HomeProduct, ItemDispute } from '../types';
 
-const envUrl = import.meta.env.VITE_SUPABASE_URL;
-const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL || (import.meta.env as any).SUPABASE_URL || '') as string;
+const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || (import.meta.env as any).SUPABASE_ANON_KEY || '') as string;
+
+const envUrl = rawUrl.replace(/['";\s]/g, '').trim();
+const envKey = rawKey.replace(/['";\s]/g, '').trim();
 
 let supabaseInstance: SupabaseClient | null = null;
 
