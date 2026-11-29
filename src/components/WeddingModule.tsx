@@ -56,12 +56,14 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
     id?: string;
     category: WeddingCategory;
     vendorName: string;
+    totalAmount: string;
     contactName: string;
     contactPhone: string;
     notes: string;
   }>({
     category: 'Local / Espaço',
     vendorName: '',
+    totalAmount: '',
     contactName: '',
     contactPhone: '',
     notes: ''
@@ -72,7 +74,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
 
   // Quick generator helper state
   const [showGenerator, setShowGenerator] = useState<boolean>(false);
-  const [genTotal, setGenTotal] = useState<string>('5000');
+  const [genTotal, setGenTotal] = useState<string>('');
   const [genCount, setGenCount] = useState<string>('5');
   const [genDueDay, setGenDueDay] = useState<string>('10');
   const [genStartMonth, setGenStartMonth] = useState<string>(new Date().toISOString().slice(0, 7));
@@ -95,6 +97,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
     setFormData({
       category: 'Local / Espaço',
       vendorName: '',
+      totalAmount: '',
       contactName: '',
       contactPhone: '',
       notes: ''
@@ -103,13 +106,13 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
       {
         id: `inst-${Date.now()}-1`,
         number: 1,
-        amount: 1000,
+        amount: 0,
         dueDate: today,
         status: 'pending',
         paymentMethod: 'PIX'
       }
     ]);
-    setGenTotal('5000');
+    setGenTotal('');
     setGenCount('5');
     setGenDueDay('10');
     setShowGenerator(false);
@@ -121,6 +124,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
       id: contract.id,
       category: contract.category,
       vendorName: contract.vendorName,
+      totalAmount: contract.totalAmount.toString(),
       contactName: contract.contactName || '',
       contactPhone: contract.contactPhone || '',
       notes: contract.notes || ''
@@ -128,10 +132,15 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
     // Deep clone installments so user edits are local until saved
     setInstallments(contract.installments.map(i => ({ ...i })));
     setGenTotal(contract.totalAmount.toString());
-    setGenCount(contract.installments.length.toString());
+    setGenCount(contract.installments.length > 0 ? contract.installments.length.toString() : '5');
     setGenDueDay('10');
     setShowGenerator(false);
     setIsModalOpen(true);
+  };
+
+  const handleTotalAmountChange = (val: string) => {
+    setFormData(prev => ({ ...prev, totalAmount: val }));
+    setGenTotal(val);
   };
 
   const handleAddInstallment = () => {
@@ -147,7 +156,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
       {
         id: `inst-${Date.now()}-${prev.length + 1}`,
         number: prev.length + 1,
-        amount: lastInst ? lastInst.amount : 500,
+        amount: lastInst ? lastInst.amount : 0,
         dueDate: nextDueDate,
         status: 'pending',
         paymentMethod: 'PIX'
@@ -223,18 +232,23 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
   };
 
   // Calculations for modal
-  const modalTotalAmount = installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-  const modalPaidAmount = installments.filter(i => i.status === 'paid').reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-  const modalRemainingAmount = modalTotalAmount - modalPaidAmount;
+  const parsedTotalContract = parseFloat(formData.totalAmount.replace(',', '.')) || 0;
+  const sumInstallments = installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  const sumPaidInstallments = installments.filter(i => i.status === 'paid').reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+  const effectiveTotalContract = parsedTotalContract > 0 ? parsedTotalContract : sumInstallments;
+  const modalRemainingToPay = Math.max(0, effectiveTotalContract - sumPaidInstallments);
+  const installmentDifference = parsedTotalContract - sumInstallments;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.vendorName.trim()) {
-      alert('Por favor, informe o nome do fornecedor.');
+      alert('Por favor, informe o nome da empresa / fornecedor.');
       return;
     }
-    if (installments.length === 0 || modalTotalAmount <= 0) {
-      alert('Adicione pelo menos 1 parcela com valor maior que R$ 0,00.');
+
+    if (effectiveTotalContract <= 0) {
+      alert('Por favor, informe o Valor Total Contratado ou adicione parcelas com valor.');
       return;
     }
 
@@ -244,7 +258,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
       id: formData.id || `contract-${Date.now()}`,
       category: formData.category,
       vendorName: formData.vendorName.trim(),
-      totalAmount: Number(modalTotalAmount.toFixed(2)),
+      totalAmount: Number(effectiveTotalContract.toFixed(2)),
       downPayment,
       contactName: formData.contactName.trim() || undefined,
       contactPhone: formData.contactPhone.trim() || undefined,
@@ -590,7 +604,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
         </div>
       )}
 
-      {/* Modal Add / Edit Contract with Dynamic Installments */}
+      {/* Modal Add / Edit Contract with Explicit Total & Dynamic Installments */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl border border-slate-100 max-h-[92vh] overflow-y-auto">
@@ -603,7 +617,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                   <span>{formData.id ? 'Editar Fornecedor & Parcelas' : 'Cadastrar Fornecedor'}</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Configure os dados do contrato e personalize cada parcela individualmente.
+                  Defina o valor contratado oficial e personalize cada parcela livremente.
                 </p>
               </div>
 
@@ -617,13 +631,13 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
 
             <form onSubmit={handleSave} className="space-y-6">
               
-              {/* Seção 1: Dados do Fornecedor */}
+              {/* Seção 1: Dados do Fornecedor & Valor Total Contratado */}
               <div className="space-y-3.5">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
                   1. Dados Principais do Serviço
                 </span>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 block mb-1">
                       Categoria do Serviço *
@@ -646,11 +660,31 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                     <input
                       type="text"
                       required
-                      placeholder="Ex: Buffet Real, Villa das Flores..."
+                      placeholder="Ex: Thiaguinho Drinks..."
                       value={formData.vendorName}
                       onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                     />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Valor Total Contratado (R$) *
+                    </label>
+                    <div className="relative">
+                      <span className="text-xs text-rose-500 absolute left-3 top-1/2 -translate-y-1/2 font-bold">
+                        R$
+                      </span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        required
+                        placeholder="Ex: 3500.00"
+                        value={formData.totalAmount}
+                        onChange={(e) => handleTotalAmountChange(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-rose-300 bg-rose-50/20 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -661,7 +695,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                     </label>
                     <input
                       type="text"
-                      placeholder="Ex: Ana Cerimonial"
+                      placeholder="Ex: Thiaguinho"
                       value={formData.contactName}
                       onChange={(e) => setFormData({ ...formData, contactName: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
@@ -688,7 +722,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="Ex: Incluso iluminação cênica, DJ e gerador..."
+                    placeholder="Ex: Incluso barman, copos de vidro, gelo seco..."
                     value={formData.notes}
                     onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
@@ -697,14 +731,14 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
               </div>
 
               {/* Seção 2: Editor Interativo de Parcelas */}
-              <div className="space-y-3.5 pt-2 border-t border-slate-100">
+              <div className="space-y-3.5 pt-3 border-t border-slate-100">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
                       2. Cronograma de Parcelas & Vencimentos
                     </span>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Edite o valor e a data de vencimento de cada parcela individualmente.
+                      Edite valores e datas livremente. O valor total do contrato não é alterado ao mudar parcelas.
                     </p>
                   </div>
 
@@ -719,6 +753,41 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                   </button>
                 </div>
 
+                {/* Badge inteligente de status do parcelamento */}
+                {parsedTotalContract > 0 && (
+                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between flex-wrap gap-2 text-xs">
+                    <div className="flex items-center gap-4">
+                      <span>
+                        <strong className="text-slate-500">Contrato:</strong>{' '}
+                        <span className="font-bold text-slate-900">{formatCurrency(parsedTotalContract)}</span>
+                      </span>
+                      <span>
+                        <strong className="text-slate-500">Parcelado:</strong>{' '}
+                        <span className="font-bold text-slate-900">{formatCurrency(sumInstallments)}</span>
+                      </span>
+                    </div>
+
+                    <div>
+                      {Math.abs(installmentDifference) < 0.01 ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>100% parcelado</span>
+                        </span>
+                      ) : installmentDifference > 0 ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[11px]">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Faltam {formatCurrency(installmentDifference)} a parcelar</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[11px]">
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Passou do total em {formatCurrency(Math.abs(installmentDifference))}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Card do Assistente Rápido */}
                 {showGenerator && (
                   <div className="p-4 rounded-2xl bg-purple-50/60 border border-purple-200/80 space-y-3 animate-fade-in">
@@ -727,18 +796,18 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                       <span>Gerar Base de Parcelas Automaticamente</span>
                     </div>
                     <p className="text-[11px] text-purple-700/80">
-                      Informe o valor total e o dia do vencimento para criar a estrutura inicial. Você poderá ajustar cada parcela livremente depois.
+                      Usa o Valor Total Contratado para criar a divisão inicial. Você pode mudar cada parcela depois como quiser.
                     </p>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       <div>
                         <label className="text-[11px] font-semibold text-slate-700 block mb-1">
-                          Valor Total (R$)
+                          Valor a Dividir (R$)
                         </label>
                         <input
                           type="number"
                           step="0.01"
-                          placeholder="Ex: 5000"
+                          placeholder="Ex: 3500"
                           value={genTotal}
                           onChange={(e) => setGenTotal(e.target.value)}
                           className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-purple-200 text-xs focus:ring-2 focus:ring-purple-400"
@@ -793,7 +862,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                         onClick={handleApplyGenerator}
                         className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-colors"
                       >
-                        Aplicar e Sobrescrever Parcelas
+                        Gerar Parcelas
                       </button>
                     </div>
                   </div>
@@ -909,21 +978,21 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Contrato</span>
                     <span className="text-sm sm:text-base font-bold text-slate-900 block">
-                      {formatCurrency(modalTotalAmount)}
+                      {formatCurrency(effectiveTotalContract)}
                     </span>
                   </div>
 
                   <div>
                     <span className="text-[10px] text-emerald-600 uppercase font-bold block">Já Quitado</span>
                     <span className="text-sm sm:text-base font-bold text-emerald-600 block">
-                      {formatCurrency(modalPaidAmount)}
+                      {formatCurrency(sumPaidInstallments)}
                     </span>
                   </div>
 
                   <div>
                     <span className="text-[10px] text-rose-600 uppercase font-bold block">Saldo a Pagar</span>
                     <span className="text-sm sm:text-base font-bold text-rose-600 block">
-                      {formatCurrency(modalRemainingAmount)}
+                      {formatCurrency(modalRemainingToPay)}
                     </span>
                   </div>
                 </div>
