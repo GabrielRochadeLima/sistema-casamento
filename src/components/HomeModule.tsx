@@ -12,15 +12,16 @@ import {
   Bath, 
   Shirt, 
   Lamp, 
-  ExternalLink,
-  Trash2,
-  Scale,
-  Sparkles,
-  Tag,
-  Link,
-  Wand2,
-  Loader2,
-  Image as ImageIcon
+  ExternalLink, 
+  Trash2, 
+  Edit3,
+  Scale, 
+  Sparkles, 
+  Tag, 
+  Link, 
+  Wand2, 
+  Loader2, 
+  Image as ImageIcon 
 } from 'lucide-react';
 import { HomeProduct, RoomType, ProductStatus, ProductPriority } from '../types';
 import { extractProductFromUrl, ExtractedProductInfo } from '../services/scraper';
@@ -68,15 +69,19 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
     room: RoomType;
     name: string;
     estimatedPrice: string;
+    paidPrice: string;
     priority: ProductPriority;
     status: ProductStatus;
     brandOrModel: string;
     specs: string;
     storeLink: string;
+    createdAt?: string;
+    purchasedAt?: string;
   }>({
     room: 'Sala de Estar',
     name: '',
     estimatedPrice: '',
+    paidPrice: '',
     priority: 'Alta',
     status: 'wishlist',
     brandOrModel: '',
@@ -142,34 +147,63 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
       room: (selectedRoom !== 'all' ? selectedRoom : 'Sala de Estar') as RoomType,
       name: '',
       estimatedPrice: '',
+      paidPrice: '',
       priority: 'Alta',
       status: 'wishlist',
       brandOrModel: '',
       specs: '',
       storeLink: ''
     });
+    setExtractError(null);
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (product: HomeProduct) => {
+    setFormData({
+      id: product.id,
+      room: product.room,
+      name: product.name,
+      estimatedPrice: product.estimatedPrice.toString(),
+      paidPrice: product.paidPrice !== undefined ? product.paidPrice.toString() : '',
+      priority: product.priority,
+      status: product.status,
+      brandOrModel: product.brandOrModel || '',
+      specs: product.specs || '',
+      storeLink: product.storeLink || '',
+      createdAt: product.createdAt,
+      purchasedAt: product.purchasedAt
+    });
+    setExtractError(null);
     setIsModalOpen(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const est = parseFloat(formData.estimatedPrice.replace(',', '.')) || 0;
-    if (!formData.name.trim() || est <= 0) return;
+    if (!formData.name.trim() || est <= 0) {
+      alert('Por favor, informe o nome do item e um preço estimado válido.');
+      return;
+    }
 
-    const newProd: HomeProduct = {
+    const paid = formData.paidPrice ? parseFloat(formData.paidPrice.replace(',', '.')) : undefined;
+    const isPurchased = formData.status === 'purchased' || formData.status === 'delivered';
+
+    const updatedProd: HomeProduct = {
       id: formData.id || `prod-${Date.now()}`,
       room: formData.room,
       name: formData.name.trim(),
       estimatedPrice: est,
+      paidPrice: paid !== undefined ? paid : (isPurchased ? est : undefined),
       priority: formData.priority,
       status: formData.status,
       brandOrModel: formData.brandOrModel.trim() || undefined,
       specs: formData.specs.trim() || undefined,
       storeLink: formData.storeLink.trim() || undefined,
-      createdAt: new Date().toISOString().split('T')[0]
+      createdAt: formData.createdAt || new Date().toISOString().split('T')[0],
+      purchasedAt: isPurchased ? (formData.purchasedAt || new Date().toISOString().split('T')[0]) : undefined
     };
 
-    onSaveProduct(newProd);
+    onSaveProduct(updatedProd);
     setIsModalOpen(false);
   };
 
@@ -214,7 +248,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
             <span>Montagem da Casa Nova & Cômodos</span>
           </h2>
           <p className="text-sm text-slate-500 mt-1">
-            Planeje os móveis, eletrodomésticos e eletrônicos para cada ambiente do novo lar.
+            Planeje os móveis, eletrodomésticos e utensílios para cada ambiente do novo lar.
           </p>
         </div>
 
@@ -363,7 +397,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
 
                   {/* Specs & Notes */}
                   {product.specs && (
-                    <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100 whitespace-pre-wrap">
                       {product.specs}
                     </p>
                   )}
@@ -405,7 +439,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
                     </button>
                   </div>
 
-                  {/* Status Toggle Actions */}
+                  {/* Status Toggle & Edit/Delete Actions */}
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100/60">
                     <select
                       value={product.status}
@@ -418,13 +452,23 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
                       <option value="delivered">Entregue em Casa</option>
                     </select>
 
-                    <button
-                      onClick={() => onDeleteProduct(product.id)}
-                      className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors"
-                      title="Excluir item"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => handleOpenEdit(product)}
+                        className="text-slate-500 hover:text-emerald-700 p-1.5 rounded-lg hover:bg-emerald-50 transition-colors"
+                        title="Editar item"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        onClick={() => onDeleteProduct(product.id)}
+                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors"
+                        title="Excluir item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -434,24 +478,25 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
         </div>
       )}
 
-      {/* Modal Add Product */}
+      {/* Modal Add / Edit Product */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
-              <h3 className="text-lg font-bold font-display text-slate-900">
-                Adicionar Item para a Casa
+              <h3 className="text-lg font-bold font-display text-slate-900 flex items-center gap-2">
+                <Home className="w-5 h-5 text-emerald-600" />
+                <span>{formData.id ? 'Editar Item da Casa' : 'Adicionar Item para a Casa'}</span>
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold transition-colors"
               >
                 ✕
               </button>
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
-              {/* Method Switcher Header */}
+              {/* Method Switcher Header (Aparece ao criar novo ou se desejar extrair dados) */}
               <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
                 <button
                   type="button"
@@ -578,12 +623,12 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Nome do Item / Móvel / Eletro *
+                  Nome do Item / Móvel / Utensílio *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Smart TV 55', Sofá Retrátil, Geladeira Frost Free..."
+                  placeholder="Ex: Smart TV 55', Sofá Retrátil, Jogo de Panelas..."
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
@@ -593,7 +638,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Preço Estimado ou Pago (R$) *
+                    Preço Estimado (R$) *
                   </label>
                   <input
                     type="number"
@@ -608,7 +653,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Status Inicial
+                    Status Atual
                   </label>
                   <select
                     value={formData.status}
@@ -623,13 +668,33 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
                 </div>
               </div>
 
+              {/* Campo para valor realmente pago (se comprado ou entregue) */}
+              {(formData.status === 'purchased' || formData.status === 'delivered') && (
+                <div className="p-3 bg-emerald-50/50 rounded-2xl border border-emerald-200/80">
+                  <label className="text-xs font-semibold text-emerald-800 block mb-1">
+                    Valor Realmente Pago (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="Ex: 2650.00 (deixe em branco se for o mesmo da estimativa)"
+                    value={formData.paidPrice}
+                    onChange={(e) => setFormData({ ...formData, paidPrice: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-sm font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                  <span className="text-[10px] text-emerald-600 mt-1 block">
+                    Se preenchido, esse valor substituirá o estimado no cálculo do que já foi investido.
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1">
                   Marca / Modelo em Mente
                 </label>
                 <input
                   type="text"
-                  placeholder="Ex: Samsung QLED 55' ou LG QNED, Brastemp Inverse..."
+                  placeholder="Ex: Samsung QLED 55', Tramontina Solar, Brastemp Inverse..."
                   value={formData.brandOrModel}
                   onChange={(e) => setFormData({ ...formData, brandOrModel: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
@@ -642,7 +707,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="Ex: Medida máxima 2.20m, 120Hz para videogames, voltagem 110V..."
+                  placeholder="Ex: Medida máxima 2.20m, inox, voltagem 110V, 5 peças..."
                   value={formData.specs}
                   onChange={(e) => setFormData({ ...formData, specs: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
@@ -674,7 +739,7 @@ export const HomeModule: React.FC<HomeModuleProps> = ({
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-200 transition-colors"
                 >
-                  Salvar Item
+                  {formData.id ? 'Salvar Alterações' : 'Salvar Item'}
                 </button>
               </div>
             </form>
