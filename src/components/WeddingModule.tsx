@@ -14,7 +14,9 @@ import {
   ChevronDown,
   ChevronUp,
   CreditCard,
-  Building
+  Building,
+  Wand2,
+  AlertCircle
 } from 'lucide-react';
 import { WeddingContract, WeddingCategory, Installment } from '../types';
 
@@ -49,29 +51,31 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
 
-  // Form State
+  // Form State for vendor info
   const [formData, setFormData] = useState<{
     id?: string;
     category: WeddingCategory;
     vendorName: string;
-    totalAmount: string;
-    downPayment: string;
-    installmentsCount: string;
-    firstDueDate: string;
     contactName: string;
     contactPhone: string;
     notes: string;
   }>({
     category: 'Local / Espaço',
     vendorName: '',
-    totalAmount: '',
-    downPayment: '0',
-    installmentsCount: '1',
-    firstDueDate: new Date().toISOString().split('T')[0],
     contactName: '',
     contactPhone: '',
     notes: ''
   });
+
+  // Dynamic installments state for the modal
+  const [installments, setInstallments] = useState<Installment[]>([]);
+
+  // Quick generator helper state
+  const [showGenerator, setShowGenerator] = useState<boolean>(false);
+  const [genTotal, setGenTotal] = useState<string>('5000');
+  const [genCount, setGenCount] = useState<string>('5');
+  const [genDueDay, setGenDueDay] = useState<string>('10');
+  const [genStartMonth, setGenStartMonth] = useState<string>(new Date().toISOString().slice(0, 7));
 
   const totalContracted = contracts.reduce((acc, c) => acc + c.totalAmount, 0);
   const totalPaid = contracts.reduce((acc, c) => {
@@ -87,76 +91,175 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
   });
 
   const handleOpenAdd = () => {
+    const today = new Date().toISOString().split('T')[0];
     setFormData({
       category: 'Local / Espaço',
       vendorName: '',
-      totalAmount: '',
-      downPayment: '0',
-      installmentsCount: '1',
-      firstDueDate: new Date().toISOString().split('T')[0],
       contactName: '',
       contactPhone: '',
       notes: ''
     });
+    setInstallments([
+      {
+        id: `inst-${Date.now()}-1`,
+        number: 1,
+        amount: 1000,
+        dueDate: today,
+        status: 'pending',
+        paymentMethod: 'PIX'
+      }
+    ]);
+    setGenTotal('5000');
+    setGenCount('5');
+    setGenDueDay('10');
+    setShowGenerator(false);
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    const total = parseFloat(formData.totalAmount.replace(',', '.')) || 0;
-    const down = parseFloat(formData.downPayment.replace(',', '.')) || 0;
-    const count = parseInt(formData.installmentsCount) || 1;
+  const handleOpenEdit = (contract: WeddingContract) => {
+    setFormData({
+      id: contract.id,
+      category: contract.category,
+      vendorName: contract.vendorName,
+      contactName: contract.contactName || '',
+      contactPhone: contract.contactPhone || '',
+      notes: contract.notes || ''
+    });
+    // Deep clone installments so user edits are local until saved
+    setInstallments(contract.installments.map(i => ({ ...i })));
+    setGenTotal(contract.totalAmount.toString());
+    setGenCount(contract.installments.length.toString());
+    setGenDueDay('10');
+    setShowGenerator(false);
+    setIsModalOpen(true);
+  };
 
-    if (!formData.vendorName.trim() || total <= 0) return;
-
-    // Generate installments
-    const installments: Installment[] = [];
-    const remainingToInstall = Math.max(0, total - down);
-    const installmentValue = count > 0 ? remainingToInstall / count : 0;
-
-    // Down payment as installment #1 if > 0
-    if (down > 0) {
-      installments.push({
-        id: `inst-down-${Date.now()}`,
-        number: 1,
-        amount: down,
-        dueDate: formData.firstDueDate,
-        status: 'paid',
-        paidAt: new Date().toISOString().split('T')[0],
+  const handleAddInstallment = () => {
+    const lastInst = installments[installments.length - 1];
+    let nextDueDate = new Date().toISOString().split('T')[0];
+    if (lastInst && lastInst.dueDate) {
+      const d = new Date(lastInst.dueDate + 'T00:00:00');
+      d.setMonth(d.getMonth() + 1);
+      nextDueDate = d.toISOString().split('T')[0];
+    }
+    setInstallments(prev => [
+      ...prev,
+      {
+        id: `inst-${Date.now()}-${prev.length + 1}`,
+        number: prev.length + 1,
+        amount: lastInst ? lastInst.amount : 500,
+        dueDate: nextDueDate,
+        status: 'pending',
         paymentMethod: 'PIX'
-      });
+      }
+    ]);
+  };
+
+  const handleUpdateInstallment = (id: string, updates: Partial<Installment>) => {
+    setInstallments(prev => prev.map(inst => {
+      if (inst.id !== id) return inst;
+      return { ...inst, ...updates };
+    }));
+  };
+
+  const handleRemoveInstallment = (id: string) => {
+    if (installments.length <= 1) {
+      alert('O fornecedor precisa ter pelo menos 1 parcela.');
+      return;
+    }
+    setInstallments(prev => {
+      const filtered = prev.filter(i => i.id !== id);
+      return filtered.map((inst, idx) => ({ ...inst, number: idx + 1 }));
+    });
+  };
+
+  const handleToggleInstallmentStatus = (id: string) => {
+    setInstallments(prev => prev.map(inst => {
+      if (inst.id !== id) return inst;
+      const isNowPaid = inst.status !== 'paid';
+      return {
+        ...inst,
+        status: isNowPaid ? 'paid' : 'pending',
+        paidAt: isNowPaid ? new Date().toISOString().split('T')[0] : undefined
+      };
+    }));
+  };
+
+  const handleApplyGenerator = () => {
+    const total = parseFloat(genTotal.replace(',', '.')) || 0;
+    const count = parseInt(genCount) || 1;
+    const dueDay = Math.min(31, Math.max(1, parseInt(genDueDay) || 10));
+
+    if (count <= 0 || total <= 0) {
+      alert('Informe um valor total válido e pelo menos 1 parcela.');
+      return;
     }
 
-    // Remaining installments
+    const perInstallment = Math.floor((total / count) * 100) / 100;
+    const newInsts: Installment[] = [];
+    const [startYear, startMo] = (genStartMonth || new Date().toISOString().slice(0, 7)).split('-').map(Number);
+
     for (let i = 0; i < count; i++) {
-      const dueDate = new Date(formData.firstDueDate + 'T00:00:00');
-      // Increment month for each subsequent installment
-      dueDate.setMonth(dueDate.getMonth() + (down > 0 ? i + 1 : i));
+      const d = new Date(startYear, startMo - 1 + i, dueDay);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
       
-      installments.push({
-        id: `inst-${i}-${Date.now()}`,
-        number: down > 0 ? i + 2 : i + 1,
-        amount: Number(installmentValue.toFixed(2)),
-        dueDate: dueDate.toISOString().split('T')[0],
+      const isLast = i === count - 1;
+      const amount = isLast ? Number((total - perInstallment * (count - 1)).toFixed(2)) : perInstallment;
+
+      newInsts.push({
+        id: `inst-${Date.now()}-${i + 1}`,
+        number: i + 1,
+        amount,
+        dueDate: `${yyyy}-${mm}-${dd}`,
         status: 'pending',
         paymentMethod: 'PIX'
       });
     }
 
-    const newContract: WeddingContract = {
+    setInstallments(newInsts);
+    setShowGenerator(false);
+  };
+
+  // Calculations for modal
+  const modalTotalAmount = installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  const modalPaidAmount = installments.filter(i => i.status === 'paid').reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  const modalRemainingAmount = modalTotalAmount - modalPaidAmount;
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.vendorName.trim()) {
+      alert('Por favor, informe o nome do fornecedor.');
+      return;
+    }
+    if (installments.length === 0 || modalTotalAmount <= 0) {
+      alert('Adicione pelo menos 1 parcela com valor maior que R$ 0,00.');
+      return;
+    }
+
+    const downPayment = installments.find(i => i.number === 1 && i.status === 'paid')?.amount || 0;
+
+    const updatedContract: WeddingContract = {
       id: formData.id || `contract-${Date.now()}`,
       category: formData.category,
       vendorName: formData.vendorName.trim(),
-      totalAmount: total,
-      downPayment: down,
+      totalAmount: Number(modalTotalAmount.toFixed(2)),
+      downPayment,
       contactName: formData.contactName.trim() || undefined,
       contactPhone: formData.contactPhone.trim() || undefined,
       notes: formData.notes.trim() || undefined,
-      installments,
-      createdAt: new Date().toISOString().split('T')[0]
+      installments: installments.map((inst, idx) => ({
+        ...inst,
+        number: idx + 1,
+        amount: Number(Number(inst.amount).toFixed(2))
+      })),
+      createdAt: formData.id 
+        ? (contracts.find(c => c.id === formData.id)?.createdAt || new Date().toISOString().split('T')[0]) 
+        : new Date().toISOString().split('T')[0]
     };
 
-    onSaveContract(newContract);
+    onSaveContract(updatedContract);
     setIsModalOpen(false);
   };
 
@@ -175,7 +278,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
             <span>Contratos & Fornecedores do Casamento</span>
           </h2>
           <p className="text-sm text-slate-500 mt-1">
-            Controle de cada serviço contratado, prazos de pagamento e saldo das parcelas.
+            Controle de cada serviço contratado, prazos de pagamento e saldo das parcelas com edição completa.
           </p>
         </div>
 
@@ -290,7 +393,6 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
               .reduce((sum, i) => sum + i.amount, 0);
             const remaining = contract.totalAmount - paid;
             const progress = contract.totalAmount > 0 ? (paid / contract.totalAmount) * 100 : 0;
-            const nextPending = contract.installments.find(i => i.status === 'pending');
 
             return (
               <div 
@@ -312,7 +414,7 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                           <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
                             {contract.category}
                           </span>
-                          {remaining === 0 && (
+                          {remaining <= 0 && (
                             <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" /> 100% Quitado
                             </span>
@@ -337,8 +439,8 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                       </div>
                     </div>
 
-                    {/* Financial summary numbers */}
-                    <div className="flex items-center justify-between sm:justify-end gap-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
+                    {/* Financial summary numbers & Actions */}
+                    <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
                       <div className="text-left sm:text-right">
                         <span className="text-[11px] text-slate-400 block">Total do Contrato</span>
                         <span className="text-base sm:text-lg font-bold text-slate-900">
@@ -353,13 +455,23 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                         </span>
                       </div>
 
-                      <button
-                        onClick={() => setExpandedContractId(isExpanded ? null : contract.id)}
-                        className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-                        title="Ver parcelas"
-                      >
-                        {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleOpenEdit(contract)}
+                          className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 text-slate-700 transition-colors"
+                          title="Editar fornecedor e parcelas"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+
+                        <button
+                          onClick={() => setExpandedContractId(isExpanded ? null : contract.id)}
+                          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                          title="Ver parcelas"
+                        >
+                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -380,18 +492,28 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
                 {/* Expanded Section: Installments Table */}
                 {isExpanded && (
                   <div className="bg-slate-50/70 border-t border-slate-100 p-5 sm:p-6 space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Cronograma de Pagamento ({contract.installments.length} parcelas)
                       </h4>
 
-                      <button
-                        onClick={() => onDeleteContract(contract.id)}
-                        className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-semibold"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Excluir Fornecedor</span>
-                      </button>
+                      <div className="flex items-center gap-4">
+                        <button
+                          onClick={() => handleOpenEdit(contract)}
+                          className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-semibold"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Editar Fornecedor & Parcelas</span>
+                        </button>
+
+                        <button
+                          onClick={() => onDeleteContract(contract.id)}
+                          className="text-xs text-slate-400 hover:text-rose-600 flex items-center gap-1 font-semibold transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Excluir</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="divide-y divide-slate-200/60 bg-white rounded-2xl border border-slate-200/80 overflow-hidden">
@@ -468,168 +590,362 @@ export const WeddingModule: React.FC<WeddingModuleProps> = ({
         </div>
       )}
 
-      {/* Modal Add Contract */}
+      {/* Modal Add / Edit Contract with Dynamic Installments */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
-              <h3 className="text-lg font-bold font-display text-slate-900">
-                Cadastrar Fornecedor do Casamento
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl border border-slate-100 max-h-[92vh] overflow-y-auto">
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+              <div>
+                <h3 className="text-lg sm:text-xl font-bold font-display text-slate-900 flex items-center gap-2">
+                  <Heart className="w-5 h-5 text-rose-500" />
+                  <span>{formData.id ? 'Editar Fornecedor & Parcelas' : 'Cadastrar Fornecedor'}</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Configure os dados do contrato e personalize cada parcela individualmente.
+                </p>
+              </div>
+
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold transition-colors"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Categoria do Serviço
-                </label>
-                <select
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value as WeddingCategory })}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                >
-                  {CATEGORIES.map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
+            <form onSubmit={handleSave} className="space-y-6">
+              
+              {/* Seção 1: Dados do Fornecedor */}
+              <div className="space-y-3.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                  1. Dados Principais do Serviço
+                </span>
 
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Nome do Fornecedor / Empresa *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Villa das Flores Eventos, Buffet Real..."
-                  value={formData.vendorName}
-                  onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                />
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Categoria do Serviço *
+                    </label>
+                    <select
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value as WeddingCategory })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    >
+                      {CATEGORIES.map(c => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Valor Total Contratado (R$) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="Ex: 8500"
-                    value={formData.totalAmount}
-                    onChange={(e) => setFormData({ ...formData, totalAmount: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Nome da Empresa / Fornecedor *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ex: Buffet Real, Villa das Flores..."
+                      value={formData.vendorName}
+                      onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Nome do Contato
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Ana Cerimonial"
+                      value={formData.contactName}
+                      onChange={(e) => setFormData({ ...formData, contactName: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">
+                      Telefone / WhatsApp
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="(11) 99999-9999"
+                      value={formData.contactPhone}
+                      onChange={(e) => setFormData({ ...formData, contactPhone: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    />
+                  </div>
                 </div>
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Valor de Entrada Já Pago (R$)
+                    Observações / Incluso no Contrato
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="Ex: 1500"
-                    value={formData.downPayment}
-                    onChange={(e) => setFormData({ ...formData, downPayment: e.target.value })}
+                  <textarea
+                    rows={2}
+                    placeholder="Ex: Incluso iluminação cênica, DJ e gerador..."
+                    value={formData.notes}
+                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
+                  ></textarea>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Nº de Parcelas Restantes
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="60"
-                    value={formData.installmentsCount}
-                    onChange={(e) => setFormData({ ...formData, installmentsCount: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
+              {/* Seção 2: Editor Interativo de Parcelas */}
+              <div className="space-y-3.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
+                      2. Cronograma de Parcelas & Vencimentos
+                    </span>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Edite o valor e a data de vencimento de cada parcela individualmente.
+                    </p>
+                  </div>
+
+                  {/* Botão para abrir assistente rápido */}
+                  <button
+                    type="button"
+                    onClick={() => setShowGenerator(!showGenerator)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-semibold border border-purple-200 transition-colors self-start sm:self-auto"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>{showGenerator ? 'Fechar Assistente' : 'Assistente de Parcelamento'}</span>
+                  </button>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Data do 1º Vencimento
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formData.firstDueDate}
-                    onChange={(e) => setFormData({ ...formData, firstDueDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
+                {/* Card do Assistente Rápido */}
+                {showGenerator && (
+                  <div className="p-4 rounded-2xl bg-purple-50/60 border border-purple-200/80 space-y-3 animate-fade-in">
+                    <div className="flex items-center gap-2 text-purple-900 font-semibold text-xs">
+                      <Wand2 className="w-4 h-4 text-purple-600" />
+                      <span>Gerar Base de Parcelas Automaticamente</span>
+                    </div>
+                    <p className="text-[11px] text-purple-700/80">
+                      Informe o valor total e o dia do vencimento para criar a estrutura inicial. Você poderá ajustar cada parcela livremente depois.
+                    </p>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                          Valor Total (R$)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="Ex: 5000"
+                          value={genTotal}
+                          onChange={(e) => setGenTotal(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-purple-200 text-xs focus:ring-2 focus:ring-purple-400"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                          Nº de Parcelas
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="60"
+                          value={genCount}
+                          onChange={(e) => setGenCount(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-purple-200 text-xs focus:ring-2 focus:ring-purple-400"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                          Dia do Mês
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="31"
+                          placeholder="Ex: 10"
+                          value={genDueDay}
+                          onChange={(e) => setGenDueDay(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-purple-200 text-xs focus:ring-2 focus:ring-purple-400"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                          Mês Inicial
+                        </label>
+                        <input
+                          type="month"
+                          value={genStartMonth}
+                          onChange={(e) => setGenStartMonth(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-purple-200 text-xs focus:ring-2 focus:ring-purple-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleApplyGenerator}
+                        className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-colors"
+                      >
+                        Aplicar e Sobrescrever Parcelas
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Tabela Interativa de Parcelas */}
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {installments.map((inst, index) => {
+                    const isPaid = inst.status === 'paid';
+
+                    return (
+                      <div 
+                        key={inst.id}
+                        className={`p-3 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isPaid 
+                            ? 'bg-emerald-50/30 border-emerald-200' 
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {/* Identificador da parcela */}
+                        <div className="flex items-center gap-2.5">
+                          <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+                            isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {index + 1}
+                          </span>
+                          <span className="text-xs font-medium text-slate-600 sm:hidden">
+                            Parcela #{index + 1}
+                          </span>
+                        </div>
+
+                        {/* Campos de Valor e Data de Vencimento */}
+                        <div className="grid grid-cols-2 gap-2 flex-1 sm:max-w-md">
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-400 block mb-0.5 sm:hidden">
+                              Valor (R$)
+                            </label>
+                            <div className="relative">
+                              <span className="text-xs text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 font-medium">
+                                R$
+                              </span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                required
+                                value={inst.amount}
+                                onChange={(e) => handleUpdateInstallment(inst.id, { 
+                                  amount: parseFloat(e.target.value) || 0 
+                                })}
+                                className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-400 block mb-0.5 sm:hidden">
+                              Vencimento
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={inst.dueDate}
+                              onChange={(e) => handleUpdateInstallment(inst.id, { dueDate: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Status (Pago / Pendente) & Ação Excluir */}
+                        <div className="flex items-center justify-between sm:justify-end gap-2 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleInstallmentStatus(inst.id)}
+                            className={`px-2.5 py-1 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+                              isPaid 
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' 
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                            title="Clique para alternar entre Pago e Pendente"
+                          >
+                            <CheckCircle2 className={`w-3.5 h-3.5 ${isPaid ? 'text-emerald-600' : 'text-slate-400'}`} />
+                            <span>{isPaid ? 'Pago' : 'Pendente'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveInstallment(inst.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                            title="Remover parcela"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Nome do Contato
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Ana Cerimonial"
-                    value={formData.contactName}
-                    onChange={(e) => setFormData({ ...formData, contactName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Telefone / WhatsApp
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="(11) 99999-9999"
-                    value={formData.contactPhone}
-                    onChange={(e) => setFormData({ ...formData, contactPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Observações / O que está incluso no contrato
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Ex: Incluso iluminação cênica e gerador de energia..."
-                  value={formData.notes}
-                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                ></textarea>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                {/* Botão Adicionar Parcela */}
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+                  onClick={handleAddInstallment}
+                  className="w-full py-2 rounded-xl border-2 border-dashed border-slate-200 hover:border-rose-300 text-slate-600 hover:text-rose-600 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-md shadow-rose-200 transition-colors"
-                >
-                  Salvar Fornecedor
+                  <Plus className="w-4 h-4" />
+                  <span>Adicionar Nova Parcela</span>
                 </button>
               </div>
+
+              {/* Resumo Financeiro em Tempo Real no Rodapé do Modal */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="grid grid-cols-3 gap-3 w-full sm:w-auto">
+                  <div>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Contrato</span>
+                    <span className="text-sm sm:text-base font-bold text-slate-900 block">
+                      {formatCurrency(modalTotalAmount)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-emerald-600 uppercase font-bold block">Já Quitado</span>
+                    <span className="text-sm sm:text-base font-bold text-emerald-600 block">
+                      {formatCurrency(modalPaidAmount)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] text-rose-600 uppercase font-bold block">Saldo a Pagar</span>
+                    <span className="text-sm sm:text-base font-bold text-rose-600 block">
+                      {formatCurrency(modalRemainingAmount)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition-colors"
+                  >
+                    Cancelar
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-md shadow-rose-200 transition-colors"
+                  >
+                    Salvar Fornecedor
+                  </button>
+                </div>
+              </div>
+
             </form>
           </div>
         </div>
