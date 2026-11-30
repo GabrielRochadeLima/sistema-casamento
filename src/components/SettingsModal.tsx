@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Settings, Save, Download, Upload, Key, Heart, Shield, RefreshCw, Database, Cloud, CheckCircle, AlertTriangle, Loader2 } from 'lucide-react';
 import { CoupleSettings } from '../types';
 import { isSupabaseConfigured } from '../services/supabase';
@@ -25,12 +25,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onMigrateToSupabase,
 }) => {
   const [formData, setFormData] = useState<CoupleSettings>({ ...settings });
+  const [savedFeedback, setSavedFeedback] = useState(false);
   const [importText, setImportText] = useState('');
   const [showImportBox, setShowImportBox] = useState(false);
   const [isMigrating, setIsMigrating] = useState(false);
   const [migrationStatus, setMigrationStatus] = useState<{ success: boolean; message: string } | null>(null);
 
+  // Keep form data in sync with props whenever modal opens or settings update
+  useEffect(() => {
+    if (isOpen) {
+      setFormData({ ...settings });
+    }
+  }, [settings, isOpen]);
+
   const supabaseConnected = isSupabaseConfigured();
+
+  const handleUpdateField = <K extends keyof CoupleSettings>(key: K, value: CoupleSettings[K]) => {
+    const next = { ...formData, [key]: value };
+    setFormData(next);
+    // Auto-save immediately so leaving or closing the modal never loses edits
+    onSaveSettings(next);
+    setSavedFeedback(true);
+    const timer = setTimeout(() => setSavedFeedback(false), 2500);
+    return () => clearTimeout(timer);
+  };
+
+  const handleClose = () => {
+    onSaveSettings(formData);
+    onClose();
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveSettings(formData);
+    onClose();
+  };
 
   const handleRunMigration = async () => {
     if (!onMigrateToSupabase) return;
@@ -46,14 +75,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSaveSettings(formData);
-    onClose();
-  };
-
   const handleProcessImport = () => {
     if (!importText.trim()) return;
     try {
@@ -67,9 +88,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  if (!isOpen) return null;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
       <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
+        
+        {/* Header with Save Status & Direct Close */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
@@ -83,12 +108,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-lg font-bold"
-          >
-            ✕
-          </button>
+          <div className="flex items-center gap-2">
+            {savedFeedback && (
+              <span className="text-[11px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 animate-fade-in flex items-center gap-1">
+                <CheckCircle className="w-3 h-3 text-emerald-600" /> Salvo!
+              </span>
+            )}
+            
+            <button
+              type="button"
+              onClick={handleClose}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all flex items-center gap-1"
+              title="Salvar alterações e fechar"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Salvar</span>
+            </button>
+
+            <button
+              onClick={handleClose}
+              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 font-bold transition-colors"
+              title="Fechar (salva automaticamente)"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -100,7 +144,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               required
               value={formData.coupleName}
-              onChange={(e) => setFormData({ ...formData, coupleName: e.target.value })}
+              onChange={(e) => handleUpdateField('coupleName', e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
               placeholder="Ex: Gabriel & Eliza"
             />
@@ -114,9 +158,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="date"
               required
               value={formData.weddingDate}
-              onChange={(e) => setFormData({ ...formData, weddingDate: e.target.value })}
+              onChange={(e) => handleUpdateField('weddingDate', e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
             />
+            <span className="text-[11px] text-slate-400 mt-1 block">
+              Salvo automaticamente. Atualiza o contador de dias no topo da página.
+            </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -128,7 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="number"
                 step="500"
                 value={formData.weddingBudget}
-                onChange={(e) => setFormData({ ...formData, weddingBudget: parseFloat(e.target.value) || 0 })}
+                onChange={(e) => handleUpdateField('weddingBudget', parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
               />
             </div>
@@ -141,7 +188,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="number"
                 step="500"
                 value={formData.homeBudget}
-                onChange={(e) => setFormData({ ...formData, homeBudget: parseFloat(e.target.value) || 0 })}
+                onChange={(e) => handleUpdateField('homeBudget', parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
               />
             </div>
@@ -154,7 +201,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <input
               type="text"
               value={formData.couplePasscode}
-              onChange={(e) => setFormData({ ...formData, couplePasscode: e.target.value })}
+              onChange={(e) => handleUpdateField('couplePasscode', e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-slate-500/20"
               placeholder="Ex: 1234 ou nossa-data"
             />
@@ -175,7 +222,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="password"
               placeholder="AIzaSy..."
               value={formData.geminiApiKey || ''}
-              onChange={(e) => setFormData({ ...formData, geminiApiKey: e.target.value })}
+              onChange={(e) => handleUpdateField('geminiApiKey', e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-mono"
             />
           </div>

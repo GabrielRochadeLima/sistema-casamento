@@ -75,11 +75,14 @@ export const App: React.FC = () => {
     loadCloud();
   }, []);
 
-  // Auto-save to localStorage whenever state updates
+  // Auto-save to localStorage whenever state updates (with debounce for Supabase)
   useEffect(() => {
     saveSettings(settings);
     if (isSupabaseConfigured()) {
-      upsertSettingsSupabase(settings);
+      const timer = setTimeout(() => {
+        upsertSettingsSupabase(settings);
+      }, 400);
+      return () => clearTimeout(timer);
     }
   }, [settings]);
 
